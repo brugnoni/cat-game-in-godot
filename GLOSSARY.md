@@ -20,6 +20,10 @@ _Avoid_: Cellar, endless mode
 The endless **Game mode** made of **Floors**, each offering three paths. Provisional name; "Encrucijada" in Spanish.
 _Avoid_: Carnival
 
+**Exploration**:
+The **Game mode** where the party walks freely through generated dungeons of connected rooms, choosing doors and looking for secrets and the boss. A **Run** chains several dungeons of rising difficulty. "Exploración" in Spanish.
+_Avoid_: Dungeon crawl, overworld
+
 **Floor**:
 One stage of a **Crossroads** Run, from the choice of path until its boss falls.
 _Avoid_: Level, stage
