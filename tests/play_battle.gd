@@ -1,0 +1,101 @@
+# Plays whole runs by pressing the buttons of the real battle scene.
+#   godot --headless --path . -s tests/play_battle.gd
+# Without --headless, add `-- --shots=DIR` to save screenshots.
+extends SceneTree
+
+var _errors := 0
+var _shots := ""
+var _off_screen := 0
+
+
+class Errors extends Logger:
+	var count := 0
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String,
+			_editor_notify: bool, _error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+		count += 1
+
+
+func _init() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots="):
+			_shots = arg.trim_prefix("--shots=")
+	_play.call_deferred()
+
+
+func _shot(file: String) -> void:
+	if _shots:
+		for i in 40:
+			await process_frame
+		root.get_texture().get_image().save_png(_shots.path_join(file + ".png"))
+
+
+# A button nobody can see is a button nobody can press.
+func _check_on_screen(battle: Node) -> void:
+	var screen := Rect2(Vector2.ZERO, root.get_visible_rect().size)
+	var buttons: Array = battle.skill_buttons.values() + [battle.end_button, battle.restart_button]
+	if battle.overlay_button.is_visible_in_tree():
+		buttons.append(battle.overlay_button)
+	for button: Button in buttons:
+		if not screen.encloses(button.get_global_rect()):
+			_off_screen += 1
+
+
+func _play() -> void:
+	var errors := Errors.new()
+	OS.add_logger(errors)
+	var battle: Node = load("res://scenes/battle.tscn").instantiate()
+	root.add_child(battle)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var rooms := {}
+	var ends := {}
+	for game in 12:
+		battle.start(game + 1)
+		# Sturdy cats in most games, so every room is reached through the interface.
+		if game % 4:
+			for cat in battle.run.party:
+				cat.hp = 600
+				cat.max_hp = 600
+		if game == 0:
+			await _shot("1_start")
+			battle.pick_skill(battle.skill_buttons.keys()[0])
+			await _shot("2_targeting")
+			battle.pick_skill(battle.pending)
+		# The first game keeps the real pauses, to cover the replay of events.
+		battle.step_seconds = 0.05 if game == 0 else 0.0
+		var presses := 0
+		while not battle.run.status in ["victory", "defeat"] and presses < 600:
+			presses += 1
+			await process_frame
+			await process_frame
+			while battle.busy:
+				await process_frame
+			_check_on_screen(battle)
+			rooms[battle.run.room] = true
+			if battle.run.status == "reward":
+				if game == 1:
+					await _shot("3_reward_%d" % battle.run.room)
+				battle.overlay_button.pressed.emit()
+				if game == 1:
+					await _shot("4_room_%d" % battle.run.room)
+				continue
+			var usable: Array = battle.skill_buttons.values().filter(func(b): return not b.disabled)
+			if usable.is_empty() or rng.randi() % 12 == 0:
+				battle.end_button.pressed.emit()
+				continue
+			usable[rng.randi() % usable.size()].pressed.emit()
+			if battle.pending:
+				var targets: Array = battle.plates.values().filter(func(p): return not p.disabled)
+				if targets.is_empty():
+					battle.pick_skill(battle.pending)
+				else:
+					targets[rng.randi() % targets.size()].pressed.emit()
+		ends[battle.run.status] = ends.get(battle.run.status, 0) + 1
+		await process_frame
+		_check_on_screen(battle)
+		if game < 2:
+			await _shot("5_end_%d" % game)
+	var passed: bool = errors.count == 0 and _off_screen == 0 and rooms.size() == 3 and ends.has("victory") and ends.has("defeat")
+	print("rooms %s ends %s errors %d off-screen %d" % [rooms.keys(), ends, errors.count, _off_screen])
+	quit(0 if passed else 1)

@@ -4,7 +4,14 @@ Turn-based dungeon game in 3D, based on the rules of `catacomb-cats2`. Vocabular
 
 ## Open it
 
-Import `project.godot` with Godot 4.8 (standard version) and press F5. For now it opens a viewer with the first character, Miso.
+Import `project.godot` with Godot 4.8 (standard version) and press F5. It starts a run of The Catacombs with Miso, Pursian and Mei.
+
+- Click a skill, then click the highlighted target above a character. Right click cancels.
+- Skills that hit the caster or a whole group act at once.
+
+Stand-ins: the three cats reuse the Miso model with a tint, and every enemy is a tinted KayKit skeleton.
+
+To open the Miso model viewer, run `scenes/miso_viewer.tscn` with F6.
 
 ## Rebuild a model
 
@@ -24,3 +31,6 @@ Covered: the five cats and their skills, The Catacombs on Normal, turn order, en
 ## Tests
 
     godot --headless --path . -s tests/run.gd
+    godot --headless --path . -s tests/play_battle.gd
+
+The first checks the rules, the second plays whole runs through the battle interface.
