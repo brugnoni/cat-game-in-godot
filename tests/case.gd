@@ -1,4 +1,4 @@
-# Base for test files. A script error does not stop Godot, so eq() is the only way to pass or fail.
+# Base for test files.
 extends RefCounted
 
 var failures: Array = []
