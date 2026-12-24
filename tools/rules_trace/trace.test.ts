@@ -27,6 +27,8 @@ function view(run: g.Run) {
   const actor = g.currentUnit(run);
   const all = [...run.party, ...run.enemies];
   return snake({
+    boons: run.boons, boonOffer: run.boonOffer, boonRng: run.boonRng, keptFishbones: run.keptFishbones,
+    skills: run.party.map((u) => u.abilities),
     status: run.status, rng: run.rng, critRng: run.critRng, round: run.round, turn: run.turn,
     room: run.room, order: run.order, uses: run.uses, roomUses: run.roomUses,
     tauntId: run.tauntId ?? "", roar: run.roar ?? 0, fishbones: run.fishbones,
@@ -70,12 +72,29 @@ it("records traces", () => {
       hp: n % 3 === 0 ? 0 : n % 3 === 1 ? 150 : 600,
       steps: [] as string[][],
     };
-    let run = g.createRun(progress, trace.party, trace.seed, { crit: trace.crit ? "on" : "off" });
+    let run = g.createRun(progress, trace.party, trace.seed, {
+      crit: trace.crit ? "on" : "off", boons: true, map: true,
+    });
+    // The port only offers an Elite or a Campfire on each step.
+    const step0: g.Run["map"][number] = { nodes: [{ kind: "elite" }, { kind: "stop", stop: "campfire" }] };
+    run.map = [step0, step0];
     if (trace.hp) for (const c of run.party) c.hp = c.maxHp = trace.hp;
     trace.steps.push(["start", hash(run)]);
-    for (let i = 0; i < 400 && (run.status === "combat" || run.status === "reward"); i++) {
+    for (let i = 0; i < 400 && run.status !== "victory" && run.status !== "defeat"; i++) {
       let step: string[];
-      if (run.status === "reward") {
+      if (run.status === "map") {
+        const index = rand(2);
+        step = ["choose_node", String(index)];
+        run = g.chooseNode(run, index);
+      } else if (run.status === "campfire") {
+        const study = rand(2) === 0;
+        step = [study ? "study" : "rest"];
+        run = study ? g.study(run) : g.rest(run);
+      } else if (run.status === "boon") {
+        const name = pick(run.boonOffer);
+        step = ["pick_boon", name];
+        run = g.pickBoon(run, name);
+      } else if (run.status === "reward") {
         step = ["next_room"];
         run = g.nextRoom(run);
       } else {

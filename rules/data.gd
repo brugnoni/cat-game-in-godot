@@ -19,6 +19,12 @@ const WARD_HEAL := 4
 const WARD_REFLECT := 3
 const WARD_TURNS := 2
 const ROOM_FISHBONES := [40, 60, 80]
+const ELITE_FISHBONES := 10
+const DEFEAT_FISHBONES_PCT := 25
+const REST_HEAL := 40
+const REST_RAISE := 50
+# The Elite path swaps one foe of the room: room index to [slot, spec].
+const ELITE := {0: [1, ["Grave charger", 45, 10, 11]], 1: [2, ["Bone caller", 28, 8, 15]]}
 
 const CATS := {
 	"miso": {"name": "Miso", "role": "Vanguard", "color": "#f4ae68", "hp": 40, "initiative": 12, "free": ["guard", "taunt"], "abilities": [

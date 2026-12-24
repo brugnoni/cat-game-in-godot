@@ -1,5 +1,8 @@
-# The playable fight: 3D room, combatants and the interface over the rules in rules/.
+# The playable expedition: 3D room, combatants and the interface over the rules in rules/.
 extends Node3D
+
+signal finished(run: Dictionary)  # once, when the run is won or lost
+signal left  # back to camp
 
 const Game := preload("res://rules/game.gd")
 const Data := preload("res://rules/data.gd")
@@ -9,12 +12,15 @@ const EnemyAI := preload("res://rules/enemy_ai.gd")
 const Actor := preload("res://scenes/actor.gd")
 const AbilityText := preload("res://rules/ability_text.gd")
 const Room := preload("res://scenes/dungeon_room.gd")
+const Boons := preload("res://rules/boons.gd")
+const Progress := preload("res://rules/progress.gd")
 
 const VALID := Color("ffd23a")
 const INVALID := Color("ff3b30")
 
 var run := {}
 var party_ids: Array = ["miso", "pip", "clover"]
+var skills := {}  # cat id -> its two equipped skills
 var step_seconds := 0.45  # pause between replayed events; tests set 0
 var busy := false
 var pending := ""  # skill waiting for a target
@@ -26,7 +32,7 @@ var plates := {}  # unit id -> Button floating over it
 var skill_buttons := {}  # ability id -> Button
 var end_button: Button
 var restart_button: Button
-var overlay_button: Button
+var choice_buttons: Array[Button] = []
 
 var _camera := Camera3D.new()
 var _stage := Node3D.new()
@@ -38,10 +44,13 @@ var _skills := HBoxContainer.new()
 var _log := RichTextLabel.new()
 var _overlay := PanelContainer.new()
 var _overlay_text := Label.new()
+var _choices := VBoxContainer.new()
+var _room: Room
 
 
 func _ready() -> void:
-	add_child(Room.new())
+	_room = Room.new()
+	add_child(_room)
 	add_child(_stage)
 	add_child(_camera)
 	_camera.fov = 50.0
@@ -52,7 +61,7 @@ func _ready() -> void:
 
 
 func start(run_seed: int) -> void:
-	run = Game.create_run(party_ids, run_seed, {"crit": true})
+	run = Game.create_run(party_ids, run_seed, {"crit": true, "boons": true, "map": true, "skills": skills})
 	pending = ""
 	hovered = ""
 	previewed = ""
@@ -65,10 +74,12 @@ func _populate() -> void:
 		child.queue_free()
 	actors.clear()
 	plates.clear()
+	_room.dress(run.room)
 	for i in run.party.size():
 		var cat: Dictionary = run.party[i]
 		_add_actor(cat.id, Vector3((i - 1) * 2.0, 0, 2.2), PI).setup_cat(cat.id)
-	for i in run.enemies.size():
+	# No foes are shown until the room is entered.
+	for i in (0 if run.status in ["map", "campfire"] else run.enemies.size()):
 		var enemy: Dictionary = run.enemies[i]
 		_add_actor(enemy.id, Vector3((i - (run.enemies.size() - 1) / 2.0) * 2.6, 0, -2.4), 0.0).setup_enemy(enemy.name)
 
@@ -86,6 +97,7 @@ func _add_actor(id: String, at: Vector3, yaw: float) -> Actor:
 	plate.mouse_entered.connect(hover.bind(id))
 	plate.mouse_exited.connect(hover.bind(""))
 	_ui.add_child(plate)
+	_ui.move_child(plate, 0)  # under the panels
 	plates[id] = plate
 	return actor
 
@@ -193,14 +205,27 @@ func end_turn() -> void:
 		_apply(Game.end_turn(run))
 
 
-func _overlay_pressed() -> void:
-	if run.status == "reward":
-		run = Game.next_room(run)
+# Every step of the run goes through here.
+func _advance(next: Dictionary) -> void:
+	var before: String = run.status
+	run = next
+	pending = ""
+	if before != "combat" and run.status in ["map", "campfire", "combat"]:
 		_populate()
-		refresh()
-		_replay(run.events)
+	if before != run.status and run.status in ["victory", "defeat"]:
+		finished.emit(run)
+	_replay(run.events if before == "combat" or run.status == "combat" else [])
+
+
+func _leave() -> void:
+	if run.status in ["victory", "defeat"] or restart_button.text == "Sure? No pay":
+		left.emit()
+		# Standalone, with nothing listening, a new run starts instead.
+		if left.get_connections().is_empty():
+			restart_button.text = "Leave"
+			start(randi())
 	else:
-		start(randi())
+		restart_button.text = "Sure? No pay"
 
 
 func _apply(next: Dictionary) -> void:
@@ -209,9 +234,7 @@ func _apply(next: Dictionary) -> void:
 	var actor := State.current_unit(run)
 	if next.events.any(func(e): return not e.has("actor_id") and e.type != "ready"):
 		actors[actor.id].attack()
-	run = next
-	pending = ""
-	_replay(run.events)
+	_advance(next)
 
 
 # Plays what just happened, one event at a time, then redraws.
@@ -261,6 +284,8 @@ func _float(actor: Actor, text: String, color: Color) -> void:
 func refresh(settled := true) -> void:
 	# Summoned or raised units keep their place; fallen ones lie down.
 	for unit: Dictionary in State.units(run):
+		if not actors.has(unit.id):
+			continue
 		actors[unit.id].set_down(unit.hp <= 0)
 		_draw_plate(unit)
 	var actor := State.current_unit(run)
@@ -300,11 +325,49 @@ func refresh(settled := true) -> void:
 			skill_buttons[ability.id] = button
 
 	_draw_outlines()
-	var over: bool = settled and run.status != "combat"
-	_overlay.visible = over
-	if over:
-		_overlay_text.text = {"reward": "Room cleared", "victory": "Victory! The Hollow King is defeated", "defeat": "Your expedition has fallen"}[run.status]
-		overlay_button.text = "Next room" if run.status == "reward" else "Play again"
+	_overlay.visible = settled and run.status != "combat"
+	if _overlay.visible:
+		_draw_choices()
+
+
+# The screens between fights: path, campfire, Boon, reward and the end.
+func _draw_choices() -> void:
+	for button in choice_buttons:
+		_choices.remove_child(button)
+		button.queue_free()
+	choice_buttons.clear()
+	var team := "   ".join(run.party.map(func(c): return "%s %d/%d" % [c.name, c.hp, c.max_hp]))
+	match run.status:
+		"map":
+			_overlay_text.text = "Room %d: choose a path\n%s" % [run.room + 1, team]
+			_choice("Elite fight: a stronger foe, +%d Fishbones" % Data.ELITE_FISHBONES, func(): _advance(Game.choose_node(run, 0)))
+			_choice("Campfire first, then a normal fight", func(): _advance(Game.choose_node(run, 1)))
+		"campfire":
+			_overlay_text.text = "Campfire\n%s" % team
+			_choice("Rest: heal %d%%, fallen cats rise at %d%%" % [Data.REST_HEAL, Data.REST_RAISE], func(): _advance(Game.rest(run)))
+			_choice("Study: choose a Boon instead", func(): _advance(Game.study(run)))
+		"boon":
+			_overlay_text.text = "Choose a Boon"
+			for name: String in run.boon_offer:
+				var boon: Dictionary = Boons.BOONS[name]
+				_choice("%s  (%s, %s)\n%s" % [name, Data.CATS[boon.companion].name, boon.rarity, boon.text],
+					func(): _advance(Game.pick_boon(run, name)))
+		"reward":
+			_overlay_text.text = "Room cleared\n%s" % team
+			_choice("Continue", func(): _advance(Game.next_room(run)))
+		"victory", "defeat":
+			_overlay_text.text = "%s\n+%d Fishbones" % ["Victory! The Hollow King is defeated" if run.status == "victory" else "Your expedition has fallen", Progress.payout(run)]
+			_choice("Return to camp", _leave)
+
+
+func _choice(text: String, pressed: Callable) -> void:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(420, 44)
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(pressed)
+	_choices.add_child(button)
+	choice_buttons.append(button)
 
 
 func _draw_plate(unit: Dictionary) -> void:
@@ -373,9 +436,9 @@ func _build_ui() -> void:
 	end_button.pressed.connect(end_turn)
 	row.add_child(end_button)
 	restart_button = Button.new()
-	restart_button.text = "Restart"
+	restart_button.text = "Leave"
 	restart_button.focus_mode = Control.FOCUS_NONE
-	restart_button.pressed.connect(func(): if not busy: start(randi()))
+	restart_button.pressed.connect(func(): if not busy: _leave())
 	row.add_child(restart_button)
 	bottom.add_child(row)
 	_ui.add_child(bottom)
@@ -383,11 +446,15 @@ func _build_ui() -> void:
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	var box := VBoxContainer.new()
-	_overlay_text.add_theme_font_size_override("font_size", 28)
+	_overlay_text.add_theme_font_size_override("font_size", 22)
+	_overlay_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_overlay_text)
-	overlay_button = Button.new()
-	overlay_button.pressed.connect(_overlay_pressed)
-	box.add_child(overlay_button)
+	box.add_child(_choices)
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.07, 0.07, 0.12, 0.96)
+	back.set_content_margin_all(18)
+	back.set_corner_radius_all(10)
+	_overlay.add_theme_stylebox_override("panel", back)
 	_overlay.add_child(box)
 	# A full screen centre container keeps the panel centred whatever its text.
 	var centre := CenterContainer.new()

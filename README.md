@@ -4,12 +4,21 @@ Turn-based dungeon game in 3D, based on the rules of `catacomb-cats2`. Vocabular
 
 ## Open it
 
-Import `project.godot` with Godot 4.8 (standard version) and press F5. It starts a run of The Catacombs with Miso, Pursian and Mei.
+Import `project.godot` with Godot 4.8 (standard version) and press F5. It starts at the camp.
+
+1. Choose three cats. Buy skills with Fishbones and equip two per cat.
+2. Set out to The Catacombs: three rooms. Before the first two, take an Elite fight or a Campfire; a Campfire also comes before the boss.
+3. Each won room offers a Boon, an upgrade that lasts until the run ends.
+4. Victory pays all the run's Fishbones; defeat pays a quarter of the cleared rooms plus Elite drops. Leaving pays nothing.
+
+Progress is saved to `user://save.json`. A run in progress is not: closing the game loses it.
+
+In a fight:
 
 - Click a skill, then click a character or its name plate. A yellow outline shows who it reaches, a red one a target that is not allowed. Right click cancels.
 - Skills that hit the caster or a whole group act at once.
 
-Stand-ins: the three cats reuse the Miso model with a tint, and every enemy is a tinted KayKit skeleton.
+Stand-ins: the cats reuse the Miso model with a tint, and every enemy is a tinted KayKit skeleton.
 
 To open the Miso model viewer, run `scenes/miso_viewer.tscn` with F6.
 
@@ -24,13 +33,14 @@ Add a folder as a second argument to also render preview images there.
 
 ## Rules
 
-`rules/` is the combat engine ported from `catacomb-cats2`, with no scenes or nodes. `rules/game.gd` is its API: `create_run`, `act`, `end_turn`, `next_room`.
+`rules/` is the combat engine ported from `catacomb-cats2`, with no scenes or nodes. `rules/game.gd` is its API: `create_run`, `act`, `end_turn`, `next_room`, `choose_node`, `rest`, `study`, `pick_boon`. `rules/progress.gd` holds what is kept between runs.
 
-Covered: the five cats and their skills, The Catacombs on Normal, turn order, energy, damage, statuses and enemy intents. Not yet: other Expeditions, Hard and Nightmare, Relics, Boons, Gear, Events, Vendor, map, saves.
+Covered: the five cats and their skills, Boons, The Catacombs on Normal, turn order, energy, damage, statuses and enemy intents. Not yet: other Expeditions, Hard and Nightmare, Relics, Gear, Events, Vendor; the path offers only Elite or Campfire.
 
 ## Tests
 
     godot --headless --path . -s tests/run.gd
     godot --headless --path . -s tests/play_battle.gd
+    godot --headless --path . -s tests/play_loop.gd
 
-The first checks the rules, the second plays whole runs through the battle interface.
+The first checks the rules, the second plays whole runs through the battle interface, the third goes camp to payout, shop and reload.

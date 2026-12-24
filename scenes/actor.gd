@@ -11,7 +11,7 @@ const ENEMY_LOOKS := {
 	"Bone sentry": ["Skeleton_Warrior", 0.85, Color.WHITE],
 	"Grave charger": ["Skeleton_Rogue", 1.0, Color("d0b0a0")],
 	"Spore imp": ["Skeleton_Rogue", 0.7, Color("c080e0")],
-	"The Hollow King": ["Skeleton_Warrior", 1.15, Color("f0c850")],
+	"The Hollow King": ["Skeleton_Warrior", 1.45, Color("f0c850")],
 	"Royal wisp": ["Skeleton_Mage", 0.8, Color("80c0ff")],
 	"Bone caller": ["Skeleton_Mage", 0.9, Color.WHITE],
 }

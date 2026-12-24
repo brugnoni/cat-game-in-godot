@@ -10,10 +10,12 @@ const Damage := preload("res://rules/damage.gd")
 const EnemyAI := preload("res://rules/enemy_ai.gd")
 const Room := preload("res://rules/room.gd")
 const Rng := preload("res://rules/rng.gd")
+const Boons := preload("res://rules/boons.gd")
 
 
 # options: "crit" turns on critical hits, misses and evasion;
-# "skills" maps a cat id to its two equipped skills (the free pair by default).
+# "skills" maps a cat id to its two equipped skills (the free pair by default);
+# "boons" offers one after each won room; "map" adds the path choice and Campfires.
 static func create_run(party: Array, run_seed := 1, options := {}) -> Dictionary:
 	assert(party.size() == 3 and party.all(func(id): return Data.CATS.has(id) and party.count(id) == 1),
 		"Choose three different cats.")
@@ -29,9 +31,99 @@ static func create_run(party: Array, run_seed := 1, options := {}) -> Dictionary
 		"order": [], "turn": 0, "round": 1, "room": 0,
 		"status": "combat", "log": ["The descent begins."], "fishbones": 0,
 		"uses": {}, "room_uses": {},
+		"use_boons": options.get("boons", false), "boons": [], "boon_offer": [],
+		"boon_rng": (run_seed ^ 0x3c6ef372) & Rng.MASK,
+		"map": options.get("map", false), "kept_fishbones": 0,
 	}
-	_enter_room(run)
+	_open_room(run)
 	return run
+
+
+# With a map, a path choice comes before each room and a Campfire before the boss.
+static func _open_room(run: Dictionary) -> void:
+	var boss: bool = run.room == Data.ROOMS.size() - 1
+	if run.map and not boss:
+		run.status = "map"
+		run.erase("node")
+	elif run.map:
+		run.status = "campfire"
+	else:
+		run.status = "combat"
+		_enter_room(run)
+
+
+static func _leave_camp(run: Dictionary) -> void:
+	run.status = "combat"
+	_enter_room(run)
+
+
+# Path 0 is the Elite fight, path 1 a Campfire before the normal fight.
+static func choose_node(state: Dictionary, index: int) -> Dictionary:
+	if state.status != "map" or index < 0 or index > 1:
+		return state
+	var run := _copy(state)
+	run.node = "elite" if index == 0 else "campfire"
+	run.status = "combat"
+	if index == 0:
+		run.enemies = Units.room_enemies(run.room, true)
+		run.log.append("You take the Elite node.")
+		_enter_room(run)
+	else:
+		run.status = "campfire"
+		run.log.append("You stop at a Campfire.")
+	return _finish(run)
+
+
+# Living cats heal 40% of max HP, fallen ones rise at 50%.
+static func rest(state: Dictionary) -> Dictionary:
+	if state.status != "campfire":
+		return state
+	var run := _copy(state)
+	for c in run.party:
+		if c.hp <= 0:
+			c.hp = maxi(1, ceili(c.max_hp * Data.REST_RAISE / 100.0))
+			State.clear_effects(c)
+			if run.get("taunt_id", "") == c.id:
+				run.erase("taunt_id")
+			run.log.append("%s rises at 50%% HP (%d/%d)." % [c.name, c.hp, c.max_hp])
+		else:
+			var healed := mini(ceili(c.max_hp * Data.REST_HEAL / 100.0), c.max_hp - c.hp)
+			c.hp += healed
+			run.log.append("%s rests and recovers %d HP (%d/%d)." % [c.name, healed, c.hp, c.max_hp])
+	_leave_camp(run)
+	return _finish(run)
+
+
+# A new Boon offer instead of resting.
+static func study(state: Dictionary) -> Dictionary:
+	if state.status != "campfire" or not state.use_boons:
+		return state
+	var run := _copy(state)
+	run.boon_offer = Boons.roll(run)
+	if run.boon_offer.is_empty():
+		run.log.append("Nothing new to study.")
+		_leave_camp(run)
+	else:
+		run.boon_from = "campfire"
+		run.status = "boon"
+		run.log.append("You study by the fire.")
+	return _finish(run)
+
+
+static func pick_boon(state: Dictionary, name: String) -> Dictionary:
+	if state.status != "boon" or name not in state.boon_offer:
+		return state
+	var run := _copy(state)
+	run.boons.append(name)
+	run.boon_offer = []
+	var camp := run.has("boon_from")
+	run.erase("boon_from")
+	run.status = "reward"
+	Boons.apply(run, name)
+	run.log.append("Boon chosen: %s." % name)
+	if camp:
+		_leave_camp(run)
+	return _finish(run)
 
 
 static func _enter_room(run: Dictionary) -> void:
@@ -102,12 +194,13 @@ static func next_room(state: Dictionary) -> Dictionary:
 	run.enemies = Units.room_enemies(run.room)
 	run.round = 1
 	run.status = "combat"
+	run.erase("node")
 	run.uses = {}
 	run.room_uses = {}
 	run.erase("taunt_id")
 	run.erase("roar")
 	run.log.append("Entering room %d." % (run.room + 1))
-	_enter_room(run)
+	_open_room(run)
 	return _finish(run)
 
 
@@ -136,7 +229,10 @@ static func _apply_ability(run: Dictionary, actor: Dictionary, ability: Dictiona
 			run.log.append("%s revives %s at %d%% HP (%d/%d). They act next round." % [actor.name, target.name, power, target.hp, target.max_hp])
 		"heal", "heal-all":
 			for t in Abilities.reach(run, ability, target.id):
-				_heal_line(run, actor, t, power)
+				var spare := _heal_line(run, actor, t, power)
+				# Brimming purr: healing beyond full HP becomes a side shield.
+				if ability.get("overflow_shield", false) and spare > 0:
+					State.guard(run, t, spare)
 				if t.curse > 0:
 					t.curse = 0
 					t.curse_turns = 0

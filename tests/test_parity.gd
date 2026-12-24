@@ -24,6 +24,8 @@ func _view(run: Dictionary) -> Dictionary:
 	var actor := State.current_unit(run)
 	var all := State.units(run)
 	return {
+		"boons": run.boons, "boon_offer": run.boon_offer, "boon_rng": run.boon_rng, "kept_fishbones": run.kept_fishbones,
+		"skills": run.party.map(func(u): return u.abilities),
 		"status": run.status, "rng": run.rng, "crit_rng": run.crit_rng, "round": run.round,
 		"turn": run.turn, "room": run.room, "order": run.order, "uses": run.uses,
 		"room_uses": run.room_uses, "taunt_id": run.get("taunt_id", ""), "roar": run.get("roar", 0),
@@ -44,7 +46,7 @@ func test_port_matches_the_original_engine() -> void:
 	ok(traces.size() > 0, "traces loaded")
 	for n in traces.size():
 		var trace: Dictionary = traces[n]
-		var run := Game.create_run(trace.party, int(trace.seed), {"crit": trace.crit, "skills": trace.skills})
+		var run := Game.create_run(trace.party, int(trace.seed), {"crit": trace.crit, "skills": trace.skills, "boons": true, "map": true})
 		if trace.hp:
 			for c in run.party:
 				c.hp = int(trace.hp)
@@ -58,6 +60,14 @@ func test_port_matches_the_original_engine() -> void:
 					run = Game.end_turn(run)
 				"next_room":
 					run = Game.next_room(run)
+				"choose_node":
+					run = Game.choose_node(run, int(step[1]))
+				"rest":
+					run = Game.rest(run)
+				"study":
+					run = Game.study(run)
+				"pick_boon":
+					run = Game.pick_boon(run, step[1])
 			var view := JSON.stringify(_view(run), "", true)
 			if view.md5_text() != step[-1]:
 				eq(view, step[-1], "trace %d step %d %s" % [n, i, step.slice(0, -1)])

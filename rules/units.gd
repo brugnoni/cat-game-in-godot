@@ -25,9 +25,11 @@ static func cat(id: String, equipped: Array = []) -> Dictionary:
 	return _unit(id, c.name, c.hp, c.initiative, carried, c.color)
 
 
-static func room_enemies(room: int) -> Array:
+static func room_enemies(room: int, elite := false) -> Array:
 	var team: Array = []
-	var specs: Array = Data.ROOMS[mini(room, Data.ROOMS.size() - 1)]
+	var specs: Array = Data.ROOMS[mini(room, Data.ROOMS.size() - 1)].duplicate()
+	if elite and Data.ELITE.has(room):
+		specs[Data.ELITE[room][0]] = Data.ELITE[room][1]
 	for i in specs.size():
 		var spec: Array = specs[i]
 		var attack := {"id": "strike", "name": "Attack", "cost": 1, "power": spec[3], "target": "enemy"}

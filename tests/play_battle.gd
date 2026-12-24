@@ -35,8 +35,8 @@ func _shot(file: String) -> void:
 func _check_on_screen(battle: Node) -> void:
 	var screen := Rect2(Vector2.ZERO, root.get_visible_rect().size)
 	var buttons: Array = battle.skill_buttons.values() + [battle.end_button, battle.restart_button]
-	if battle.overlay_button.is_visible_in_tree():
-		buttons.append(battle.overlay_button)
+	if battle.run.status != "combat":
+		buttons.append_array(battle.choice_buttons)
 	for button: Button in buttons:
 		if not screen.encloses(button.get_global_rect()):
 			_off_screen += 1
@@ -87,7 +87,12 @@ func _play() -> void:
 			for cat in battle.run.party:
 				cat.hp = 600
 				cat.max_hp = 600
+		battle.choice_buttons[1].pressed.emit()  # path: Campfire
+		battle.choice_buttons[0].pressed.emit()  # rest
+		while battle.busy:
+			await process_frame
 		if game == 0:
+			# The checks below need the first turn to be a cat's.
 			await _shot("1_start")
 			battle.pick_skill(battle.skill_buttons.keys()[0])
 			await _check_pointing(battle)
@@ -103,12 +108,12 @@ func _play() -> void:
 				await process_frame
 			_check_on_screen(battle)
 			rooms[battle.run.room] = true
-			if battle.run.status == "reward":
+			if battle.run.status in ["victory", "defeat"]:
+				continue
+			if battle.run.status != "combat":
 				if game == 1:
-					await _shot("3_reward_%d" % battle.run.room)
-				battle.overlay_button.pressed.emit()
-				if game == 1:
-					await _shot("4_room_%d" % battle.run.room)
+					await _shot("3_%s_%d" % [battle.run.status, battle.run.room])
+				battle.choice_buttons[rng.randi() % battle.choice_buttons.size()].pressed.emit()
 				continue
 			var usable: Array = battle.skill_buttons.values().filter(func(b): return not b.disabled)
 			if usable.is_empty() or rng.randi() % 12 == 0:

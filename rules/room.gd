@@ -3,6 +3,7 @@ extends RefCounted
 
 const Data := preload("res://rules/data.gd")
 const State := preload("res://rules/state.gd")
+const Boons := preload("res://rules/boons.gd")
 
 
 # Ends the room when a side has fallen. Returns true when the room is over.
@@ -16,6 +17,9 @@ static func settle(run: Dictionary) -> bool:
 	var fishbones: int = Data.ROOM_FISHBONES[run.room]
 	var boss: bool = run.room == Data.ROOMS.size() - 1
 	run.fishbones += fishbones
+	if run.get("node", "") == "elite" and not boss:
+		run.fishbones += Data.ELITE_FISHBONES
+		run.kept_fishbones += Data.ELITE_FISHBONES
 	run.status = "victory" if boss else "reward"
 	run.log.append("Room rewards: +%d Fishbones. Spoils are banked when the boss is defeated." % fishbones)
 	for c in run.party:
@@ -36,6 +40,10 @@ static func settle(run: Dictionary) -> bool:
 			run.log.append("%s recovers %d HP (%d/%d)." % [c.name, healed, c.hp, c.max_hp])
 	if boss:
 		run.erase("taunt_id")
+	if not boss and run.use_boons:
+		run.boon_offer = Boons.roll(run)
+		if not run.boon_offer.is_empty():
+			run.status = "boon"
 	var fallen_boss := "The Hollow King"
 	for e in run.enemies:
 		if Data.ENEMY_TRAITS.get(e.name, {}).get("boss", false):

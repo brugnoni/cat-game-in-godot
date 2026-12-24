@@ -8,6 +8,8 @@ The look, the camera position and the turn-based battle animations take For The 
 
 ## Phases
 
+Done ahead of order, to have the game playable end to end: the camp, buying and equipping skills, saving, Boons, the Elite or Campfire choice and payout (part of phases 2 and 3).
+
 0. **Battle readability:** outline on the character under the mouse, and a description on every skill.
 1. **Battle presentation:** camera and attack, hit and defeat animations in the For The King style.
 2. **Camp and progression:** 3D camp, choose 3 of 5 Companions, a sheet for each one, Fishbones, buying skills, saving, and models for Luna, Pursian, Mei and Tuntun.
