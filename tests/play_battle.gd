@@ -6,6 +6,7 @@ extends SceneTree
 var _errors := 0
 var _shots := ""
 var _off_screen := 0
+var _wrong_target := 0
 
 
 class Errors extends Logger:
@@ -41,6 +42,35 @@ func _check_on_screen(battle: Node) -> void:
 			_off_screen += 1
 
 
+# Pointing at a body must find that unit and outline it: yellow if allowed, red if not.
+func _check_pointing(battle: Node) -> void:
+	for id in battle.actors:
+		var actor: Node3D = battle.actors[id]
+		var camera: Camera3D = root.get_camera_3d()
+		var middle: Vector2 = camera.unproject_position(actor.global_position + Vector3(0, actor.height * 0.5, 0))
+		if battle.actor_at(middle) != id:
+			_wrong_target += 1
+		var motion := InputEventMouseMotion.new()
+		motion.position = middle
+		battle._unhandled_input(motion)
+		var expected: Color = battle.VALID if id.begins_with("e") else battle.INVALID
+		if actor.outline != expected:
+			_wrong_target += 1
+	await _shot("2b_outline")
+	# Clicking a body uses the pending skill on it.
+	var target: Node3D = battle.actors["e1"]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = root.get_camera_3d().unproject_position(target.global_position + Vector3(0, target.height * 0.5, 0))
+	var before: Dictionary = battle.run
+	battle._unhandled_input(click)
+	if is_same(battle.run, before):
+		_wrong_target += 1
+	while battle.busy:
+		await process_frame
+
+
 func _play() -> void:
 	var errors := Errors.new()
 	OS.add_logger(errors)
@@ -60,8 +90,8 @@ func _play() -> void:
 		if game == 0:
 			await _shot("1_start")
 			battle.pick_skill(battle.skill_buttons.keys()[0])
+			await _check_pointing(battle)
 			await _shot("2_targeting")
-			battle.pick_skill(battle.pending)
 		# The first game keeps the real pauses, to cover the replay of events.
 		battle.step_seconds = 0.05 if game == 0 else 0.0
 		var presses := 0
@@ -96,6 +126,6 @@ func _play() -> void:
 		_check_on_screen(battle)
 		if game < 2:
 			await _shot("5_end_%d" % game)
-	var passed: bool = errors.count == 0 and _off_screen == 0 and rooms.size() == 3 and ends.has("victory") and ends.has("defeat")
-	print("rooms %s ends %s errors %d off-screen %d" % [rooms.keys(), ends, errors.count, _off_screen])
+	var passed: bool = errors.count == 0 and _off_screen == 0 and _wrong_target == 0 and rooms.size() == 3 and ends.has("victory") and ends.has("defeat")
+	print("rooms %s ends %s errors %d off-screen %d wrong-target %d" % [rooms.keys(), ends, errors.count, _off_screen, _wrong_target])
 	quit(0 if passed else 1)

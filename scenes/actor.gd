@@ -25,6 +25,7 @@ var _attack := "attack"
 var _down := false
 var _home: Vector3
 var _lunge: Tween
+var outline := Color.TRANSPARENT  # transparent means none
 
 
 func setup_cat(id: String) -> void:
@@ -57,6 +58,23 @@ func setup_enemy(enemy_name: String) -> void:
 	_death = "Death_A"
 	_attack = ""
 	_play(_idle)
+
+
+# A coloured rim around the whole body: a slightly grown copy showing only its back faces.
+func set_outline(color: Color) -> void:
+	if color == outline:
+		return
+	outline = color
+	var rim: StandardMaterial3D = null
+	if color.a > 0:
+		rim = StandardMaterial3D.new()
+		rim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rim.albedo_color = color
+		rim.cull_mode = BaseMaterial3D.CULL_FRONT
+		rim.grow = true
+		rim.grow_amount = 0.06
+	for mesh: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		mesh.material_overlay = rim
 
 
 func set_down(down: bool) -> void:

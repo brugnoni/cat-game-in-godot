@@ -7,13 +7,19 @@ const State := preload("res://rules/state.gd")
 const Abilities := preload("res://rules/abilities.gd")
 const EnemyAI := preload("res://rules/enemy_ai.gd")
 const Actor := preload("res://scenes/actor.gd")
+const AbilityText := preload("res://rules/ability_text.gd")
 const Room := preload("res://scenes/dungeon_room.gd")
+
+const VALID := Color("ffd23a")
+const INVALID := Color("ff3b30")
 
 var run := {}
 var party_ids: Array = ["miso", "pip", "clover"]
 var step_seconds := 0.45  # pause between replayed events; tests set 0
 var busy := false
 var pending := ""  # skill waiting for a target
+var hovered := ""  # unit under the mouse
+var previewed := ""  # skill button under the mouse
 
 var actors := {}  # unit id -> Actor
 var plates := {}  # unit id -> Button floating over it
@@ -27,6 +33,7 @@ var _stage := Node3D.new()
 var _ui := Control.new()
 var _title := Label.new()
 var _prompt := Label.new()
+var _hint := Label.new()
 var _skills := HBoxContainer.new()
 var _log := RichTextLabel.new()
 var _overlay := PanelContainer.new()
@@ -39,7 +46,7 @@ func _ready() -> void:
 	add_child(_camera)
 	_camera.fov = 50.0
 	_camera.position = Vector3(2.6, 4.8, 8.8)
-	_camera.look_at(Vector3(0.2, 0.0, -0.4))
+	_camera.look_at(Vector3(0.2, -0.45, -0.3))
 	_build_ui()
 	start(randi())
 
@@ -47,6 +54,8 @@ func _ready() -> void:
 func start(run_seed: int) -> void:
 	run = Game.create_run(party_ids, run_seed, {"crit": true})
 	pending = ""
+	hovered = ""
+	previewed = ""
 	_populate()
 	refresh()
 
@@ -74,6 +83,8 @@ func _add_actor(id: String, at: Vector3, yaw: float) -> Actor:
 	plate.focus_mode = Control.FOCUS_NONE
 	plate.add_theme_font_size_override("font_size", 13)
 	plate.pressed.connect(pick_target.bind(id))
+	plate.mouse_entered.connect(hover.bind(id))
+	plate.mouse_exited.connect(hover.bind(""))
 	_ui.add_child(plate)
 	plates[id] = plate
 	return actor
@@ -91,12 +102,71 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		hover(actor_at(event.position))
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		pick_target(actor_at(event.position))
 	if event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
 		pending = ""
 		refresh()
 
 
 # ---- input ----
+
+# The unit whose body covers that screen point, or "". The nearest one wins.
+func actor_at(point: Vector2) -> String:
+	var found := ""
+	var nearest := INF
+	for id in actors:
+		var actor: Actor = actors[id]
+		var feet := _camera.unproject_position(actor.global_position)
+		var head := _camera.unproject_position(actor.global_position + Vector3(0, actor.height, 0))
+		var half := (feet.y - head.y) * 0.3
+		var distance := _camera.global_position.distance_to(actor.global_position)
+		if Rect2(head.x - half, head.y, half * 2, feet.y - head.y).has_point(point) and distance < nearest:
+			nearest = distance
+			found = id
+	return found
+
+
+func hover(id: String) -> void:
+	if id != hovered:
+		hovered = id
+		_draw_outlines()
+
+
+func preview(ability_id: String) -> void:
+	previewed = ability_id
+	_draw_outlines()
+
+
+# Yellow on everyone the choice would reach, red on a target that is not allowed.
+func _draw_outlines() -> void:
+	var colors := {}
+	var hint := ""
+	var actor := State.current_unit(run)
+	if not busy and run.status == "combat" and not actor.is_empty() and State.is_cat(run, actor):
+		var group := State.find(actor.abilities, previewed)
+		if pending and hovered:
+			var ability := State.find(actor.abilities, pending)
+			var target := State.find(State.units(run), hovered)
+			var why := Abilities.target_unavailable_reason(run, ability, hovered)
+			hint = "%s: %s" % [target.name, why] if why else "Target: " + target.name
+			if why:
+				colors[hovered] = INVALID
+			else:
+				colors[hovered] = VALID
+				for unit in Abilities.reach(run, ability, hovered):
+					colors[unit.id] = VALID
+		# Skills without a target show who they reach while the mouse is on their button.
+		elif group and group.target in ["self", "all-allies", "all-enemies"] and Abilities.unavailable_reason(run, group) == "":
+			for unit in Abilities.reach(run, group, actor.id):
+				colors[unit.id] = VALID
+	for id in actors:
+		actors[id].set_outline(colors.get(id, Color.TRANSPARENT))
+	_hint.text = hint
+
+
 
 func pick_skill(id: String) -> void:
 	if busy:
@@ -214,16 +284,22 @@ func refresh(settled := true) -> void:
 		for ability: Dictionary in actor.abilities:
 			var why := Abilities.unavailable_reason(run, ability)
 			var button := Button.new()
-			button.text = "%s\n%d energy, power %d%s" % [ability.name, ability.cost, Abilities.power(run, actor, ability), "\n" + why if why else ""]
+			button.text = "%s\n%d energy  -  %s\n%s%s" % [ability.name, ability.cost, AbilityText.target_label(ability),
+				AbilityText.describe(ability, Abilities.power(run, actor, ability)), "\n" + why if why else ""]
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			button.add_theme_font_size_override("font_size", 13)
 			button.disabled = busy or why != ""
 			button.toggle_mode = true
 			button.button_pressed = pending == ability.id
-			button.custom_minimum_size = Vector2(170, 64)
+			button.custom_minimum_size = Vector2(270, 112)
 			button.focus_mode = Control.FOCUS_NONE
 			button.pressed.connect(pick_skill.bind(ability.id))
+			button.mouse_entered.connect(preview.bind(ability.id))
+			button.mouse_exited.connect(preview.bind(""))
 			_skills.add_child(button)
 			skill_buttons[ability.id] = button
 
+	_draw_outlines()
 	var over: bool = settled and run.status != "combat"
 	_overlay.visible = over
 	if over:
@@ -285,6 +361,9 @@ func _build_ui() -> void:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(_prompt)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.add_theme_color_override("font_color", VALID)
+	bottom.add_child(_hint)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(_skills)
